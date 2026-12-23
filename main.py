@@ -1,6 +1,6 @@
 """Утка для Telegram. Python 3.9+ и стандартная библиотека.
 Запуск на сервере с BOT_TOKEN в окружении. Используется long polling.
-В личке отправьте /start или «Утка, привет!».
+В личке можно сразу задавать вопросы, например «Ты утка?».
 В группе отправьте /krya@ИмяБота и вопрос или ответьте на реплику бота.
 """
 
@@ -46,7 +46,8 @@ def respond(update, me):
     if m.get("from", {}).get("is_bot") or m.get("chat", {}).get("type") not in ("group", "supergroup", "private"):
         return
     txt = (m.get("text") or m.get("caption") or "").strip()
-    if m["chat"]["type"] == "private" and not m.get("guest_query_id") and re.fullmatch(
+    private = m["chat"]["type"] == "private" and not m.get("guest_query_id")
+    if private and re.fullmatch(
             r"/start(?:@" + re.escape(me["username"]) + r")?(?:\s+.*)?", txt, re.I):
         return "sendMessage", {"chat_id": m["chat"]["id"], "text": "Кря! 👋"}
     guest = m.get("guest_query_id")
@@ -58,14 +59,20 @@ def respond(update, me):
     call = re.match(r"^(?:эй[, ]+)?(?:утка|уточка|утя|кряква|🦆)(?=[\s,.:!?—-]|$)", txt, re.I)
     if txt.startswith("/") and not command:
         return
-    if not (guest or direct or command or mention.search(txt) or call):
+    if not ((private and txt) or guest or direct or command or mention.search(txt) or call):
         return
     if command or call:
         txt = txt[(command or call).end():]
     txt = mention.sub("", txt).strip()
     if not txt and not direct:
         txt = parent.get("text", "")
-    answer = quack(txt)
+    # В личке отвечаем на несколько вопросов по порядку одним сообщением.
+    questions = re.findall(r"[^?]+\?+", txt) if private and txt.endswith("?") else []
+    questions = [q.strip() for q in questions if q.strip(" ?\n\t")]
+    if len(questions) > 1:
+        answer = "\n".join(quack(q) for q in questions[:5])
+    else:
+        answer = quack(txt)
     if guest:
         return "answerGuestQuery", {"guest_query_id":guest, "result":{
             "type":"article", "id":str(update["update_id"]), "title":"Кря!",
